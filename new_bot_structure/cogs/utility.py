@@ -7,6 +7,8 @@ import re
 from datetime import datetime, timedelta
 from utils import *
 from database import *
+from config import CT_NUMBERS_PATH
+import re
 
 REPORT_CHANNEL_NAME = 'bug-reports'
 ALLOWED_CHANNEL_NAMES = ['bot-test', 'bot-commands']
@@ -798,17 +800,25 @@ class Utility(commands.Cog):
     @commands.check(is_registered)
     async def ct_number(self, ctx):
     
-        file_path = '/home/dominik/Downloads/41st CT Numbers.txt'
+        file_path = CT_NUMBERS_PATH
         existing_numbers = set()
-    
-        # Lese die bestehenden CT-Nummern aus der Datei
-        with open(file_path, 'r') as file:
-            lines = file.readlines()
-            for line in lines:
-                if line.startswith('PLEASE ADD'):  # Überspringe die Überschrift
-                    continue
-                numbers = line.split(', ')
-                existing_numbers.update(int(number) for number in numbers if number.isdigit())
+
+        # Lese die bestehenden CT-Nummern aus der Datei (wird beim ersten Mal angelegt)
+        if file_path.exists():
+            with open(file_path, 'r') as file:
+                lines = file.readlines()
+                for line in lines:
+                    if line.startswith('PLEASE ADD'):  # Überspringe die Überschrift
+                        continue
+                    numbers = line.split(', ')
+                    existing_numbers.update(int(number) for number in numbers if number.isdigit())
+
+        # Zusätzlich: alle CT-Nummern, die schon in Nicknames auf den Servern stehen
+        for guild in self.bot.guilds:
+            for member in guild.members:
+                for name in (member.nick, member.display_name):
+                    if name:
+                        existing_numbers.update(int(n) for n in re.findall(r'\b(?:CT|CC|CS|CX|CL|CP)-(\d{4})\b', name))
     
         # Generiere eine neue, nicht verwendete CT-Nummer
         new_number = None

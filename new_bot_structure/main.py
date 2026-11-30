@@ -3,11 +3,11 @@ import subprocess
 import discord
 from database import *
 from utils import *
+from config import MEDALS_PATH
 
 from discord import user
 from discord.ext import commands
 from datetime import datetime
-import pandas as pd
 import sqlite3
 import asyncio
 import re
@@ -234,7 +234,7 @@ def add_or_update_user(member):
     total_credits = role_credits_sum + max_non_stacking_credit
 
     # Connect to the database
-    connection = sqlite3.connect('credits.db')
+    connection = sqlite3.connect(DB_PATH)
     cursor = connection.cursor()
 
     # Check if user already exists in the database
@@ -339,7 +339,7 @@ async def on_message(message):
 
 
 # Lade die Medaillen in ein Dictionary
-medals = read_medals('Regiment medals python.txt')
+medals = read_medals(str(MEDALS_PATH))
 
 
 # Function to add a medal to a user and update their credits

@@ -4,3 +4,9 @@ venv/
 .env
 credits.db
 credits.sqbpro
+
+# Laufzeitdaten (liegen auf dem Server in DATA_DIR, nie in Git)
+*.db
+*.db.tmp
+backups/
+41st CT Numbers.txt

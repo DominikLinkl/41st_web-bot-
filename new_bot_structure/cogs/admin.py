@@ -8,6 +8,7 @@ import subprocess
 from datetime import datetime, timedelta
 from utils import *
 from database import *
+from config import RESTART_SCRIPT, GIT_PUSH_DISABLED
 
 class Admin(commands.Cog):
     def __init__(self, bot):
@@ -38,7 +39,7 @@ class Admin(commands.Cog):
     async def cleardb(self, ctx):
         try:
             # Connect to the database
-            connection = sqlite3.connect('credits.db')
+            connection = sqlite3.connect(DB_PATH)
             cursor = connection.cursor()
     
             # List of tables to be cleared
@@ -67,7 +68,7 @@ class Admin(commands.Cog):
             save_database()
             embed = discord.Embed(
                 title="Save Successful",
-                description="Database has been saved locally.",
+                description="Database backup has been saved.",
                 color=discord.Color.red()
             )
             await ctx.send(embed=embed)
@@ -99,18 +100,21 @@ class Admin(commands.Cog):
     @commands.command()
     @is_Technical_Commander()
     async def shutdown(self, ctx):
-        await ctx.invoke(save_db)
+        # Hinweis: Auf dem Server (Docker, restart: unless-stopped) startet der Bot danach automatisch neu.
+        # Dauerhaft stoppen dort mit: docker compose stop a5x0
+        await ctx.invoke(self.save_db)
         await ctx.send("Bot is shutting down...")
         await self.bot.close()
 
     @commands.command()
     @is_Technical_Commander()
     async def kill(self, ctx):
-        await ctx.invoke(save_db)
+        await ctx.invoke(self.save_db)
         await ctx.send("Bot is restarting...")
-    
-        # Restart the bot using the shell script
-        os.system("/home/dominik/Downloads/DiscordBOT/start_bot.sh")
+
+        # Pi: Neustart über RESTART_SCRIPT. Server: Docker startet den Container nach dem Beenden selbst neu.
+        if RESTART_SCRIPT:
+            subprocess.Popen([RESTART_SCRIPT])
         await self.bot.close()
 
     @commands.command(name='debug')
@@ -191,6 +195,10 @@ class Admin(commands.Cog):
     @is_allowed_channel()
     @is_Technical_Commander()
     async def git_push(self, ctx, branch="main-information"):
+        if GIT_PUSH_DISABLED:
+            await ctx.send(f"{ctx.author.mention}, `!git_push` is disabled on the server. "
+                           f"The database is backed up automatically every day (use `!save_db` for an extra backup).")
+            return
         try:
             # Add all changes
             subprocess.run(['git', 'add', '.'], check=True)

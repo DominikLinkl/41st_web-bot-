@@ -1,0 +1,13 @@
+# Laufzeitdaten und Secrets gehören nicht ins Image
+credits.db
+*.db
+backups/
+bot_token.txt
+.env
+*.env
+venv/
+__pycache__/
+*.pyc
+*.sqbpro
+.gitignore*
+Dockerfile

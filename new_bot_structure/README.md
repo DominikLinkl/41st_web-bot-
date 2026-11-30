@@ -400,9 +400,29 @@ Commands can only be used in these channels (configured in `utils.py`):
 
 ---
 
-## Deployment (Raspberry Pi)
+## Deployment (Server, Docker)
 
-The bot is designed to run on a Raspberry Pi. To start it:
+Since November 2026 the bot runs as service `a5x0` on the 41st server (geetslys41st.com) via Docker Compose. Setup, operations and recovery are documented in the [41st-server](https://github.com/DominikLinkl/41st-server) repository (`docs/RUNBOOK.md`).
+
+Configuration is done via environment variables (see `config.py` and `.env.example`):
+
+| Variable | Server value | Purpose |
+|---|---|---|
+| `BOT_TOKEN` | in `.env` | Discord bot token (fallback: `bot_token.txt`) |
+| `DATA_DIR` | `/data` | `credits.db`, `backups/`, `41st CT Numbers.txt` |
+| `EXPORT_DIR` | `/export` | Snapshot of `credits.db` for the website, refreshed every `EXPORT_INTERVAL_MINUTES` (default 5) |
+| `DISABLE_GIT_PUSH` | `1` | `!git_push` is disabled — the database never goes to GitHub |
+
+Behaviour on the server:
+- **Backups:** `save_database()` (called by `!save_db`, `!daily`, `!shutdown`, `!kill`) writes one consistent backup per day to `DATA_DIR/backups/credits-YYYY-MM-DD.db` and keeps the last 30 days.
+- **`!kill` / `!shutdown`:** the bot exits and Docker restarts it automatically. To stop it for good: `docker compose stop a5x0`.
+- **`credits.db` is no longer tracked in Git.** The live database exists only in `DATA_DIR` on the server.
+
+---
+
+## Deployment (Raspberry Pi, legacy)
+
+Without environment variables the bot behaves as before (database and token in the code folder). To start it on the Pi:
 
 ```sh
 cd /home/dominik/DiscordBot/new_bot_structure
