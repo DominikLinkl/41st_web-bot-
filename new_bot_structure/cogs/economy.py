@@ -86,7 +86,7 @@ class Economy(commands.Cog):
             executor_name = ctx.author.display_name
     
             # Connect to the database
-            connection = sqlite3.connect('credits.db')
+            connection = sqlite3.connect(DB_PATH)
             cursor = connection.cursor()
     
             # Check if user already exists in the database

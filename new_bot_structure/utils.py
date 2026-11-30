@@ -38,9 +38,7 @@ def get_rewards_for_roles(role_names):
             user_rewards.update(rewards[role])
     return list(user_rewards)
 
-def get_bot_token():
-    with open('bot_token.txt', 'r') as file:
-        return file.read().strip()
+from config import get_bot_token  # BOT_TOKEN (Env) oder bot_token.txt
 
 def read_file(file_path):
     with open(file_path, 'r') as file:

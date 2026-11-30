@@ -3,6 +3,9 @@ import time
 import threading
 import logging
 import os
+from datetime import datetime, timedelta
+
+from config import DB_PATH, BACKUP_DIR, BACKUP_KEEP_DAYS
 
 # Einrichtung des Loggings
 logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -11,7 +14,7 @@ logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %
 db_lock = threading.Lock()
 
 def create_connection():
-    connection = sqlite3.connect('credits.db')
+    connection = sqlite3.connect(DB_PATH)
     connection.execute("PRAGMA busy_timeout = 10000")  # Warte bis zu 10000ms (10 Sekunden), wenn die DB gesperrt ist
     return connection
 
@@ -918,7 +921,7 @@ async def remove_medal_from_user(user_id, medal_name):
 
 def remove_user_from_db(user_id):
     # Connect to the database
-    connection = sqlite3.connect('credits.db')
+    connection = sqlite3.connect(DB_PATH)
     cursor = connection.cursor()
 
     # Remove the user from the database
@@ -927,32 +930,40 @@ def remove_user_from_db(user_id):
     connection.close()
     print(f"User {user_id} removed from the database.")
 
-def save_database():
+def snapshot_database(target_path):
+    """Konsistente Kopie der Live-DB (SQLite-Backup-API), atomar an target_path abgelegt."""
+    if not os.path.exists(DB_PATH):
+        raise FileNotFoundError(f'Database not found at {DB_PATH}')
+    target_path = str(target_path)
+    os.makedirs(os.path.dirname(target_path) or '.', exist_ok=True)
+    tmp_path = target_path + '.tmp'
+    src = sqlite3.connect(DB_PATH)
+    dst = sqlite3.connect(tmp_path)
     try:
-        # Absolute path to the database
-        current_dir = os.path.dirname(os.path.abspath(__file__))
-        db_path = os.path.join(current_dir, 'credits.db')
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    os.chmod(tmp_path, 0o644)
+    os.replace(tmp_path, target_path)
 
-        print(f"Attempting to save database to {db_path}")
 
-        if os.path.exists(db_path):
-            print(f'Database found at {db_path}')
-        else:
-            raise FileNotFoundError(f'Database not found at {db_path}')
+def save_database():
+    """Tages-Backup: backups/credits-YYYY-MM-DD.db (wird pro Tag überschrieben),
+    Backups älter als BACKUP_KEEP_DAYS werden gelöscht."""
+    try:
+        target = BACKUP_DIR / f"credits-{datetime.now():%Y-%m-%d}.db"
+        snapshot_database(target)
+        print(f"Database backup written to {target}")
 
-        connection = sqlite3.connect(db_path)
-        df_users = pd.read_sql_query("SELECT * FROM user_credits", connection)
-        df_roles = pd.read_sql_query("SELECT * FROM role_credits", connection)
-        df_non_stacking_roles = pd.read_sql_query("SELECT * FROM non_stacking_role_credits", connection)
-        df_removed_credits = pd.read_sql_query("SELECT * FROM removed_credits", connection)
-
-        # Log the data frames to ensure they are loaded correctly
-        print("User Credits DataFrame:\n", df_users)
-        print("Role Credits DataFrame:\n", df_roles)
-        print("Non-Stacking Role Credits DataFrame:\n", df_non_stacking_roles)
-        print("Removed Credits DataFrame:\n", df_removed_credits)
-
-        connection.close()
+        cutoff = datetime.now() - timedelta(days=BACKUP_KEEP_DAYS)
+        for old in BACKUP_DIR.glob("credits-*.db"):
+            try:
+                if datetime.strptime(old.stem[len("credits-"):], "%Y-%m-%d") < cutoff:
+                    old.unlink()
+            except ValueError:
+                pass  # fremde Datei, nicht anfassen
+        return target
 
     except FileNotFoundError as e:
         print(f"File not found error: {e}")
@@ -967,13 +978,13 @@ def save_database():
         raise e  # Rethrow the exception to be handled in the calling function
 
 def add_user_purchase(user_id, item_name):
-    with sqlite3.connect('credits.db') as conn:
+    with sqlite3.connect(DB_PATH) as conn:
         cursor = conn.cursor()
         cursor.execute('INSERT INTO user_purchases (user_id, item_name) VALUES (?, ?)', (user_id, item_name))
         conn.commit()
 
 def remove_user_purchase(user_id, item_name):
-    with sqlite3.connect('credits.db') as conn:
+    with sqlite3.connect(DB_PATH) as conn:
         cursor = conn.cursor()
         cursor.execute('DELETE FROM user_purchases WHERE user_id = ? AND item_name = ?', (user_id, item_name))
         conn.commit()
