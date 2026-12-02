@@ -246,14 +246,22 @@ Legend:
 
 ### 📋 Attendance (`cogs/attendance.py`)
 
-Data comes from the same published Google Sheet CSV as the website (cached for 5 min). Troopers are matched by the 4-digit designation in their nickname.
+Data comes from "Geetsly's 41st Attendance Sheet" (published Google Sheet, tabs listed in `attendance_sheet.py`): the current period from `PYTHON REGIMENT` + `Raids Hosted`, the last period from `Python Last Period` + `Raids Hosted Last`, squads from the hidden roster tab. Platform (PC / PS / Xbox) comes from the company header in the sheet, e.g. `GREEN COMPANY (PC)`. Troopers are matched by the 4-digit designation in their nickname. Ranks are taken from the Discord role or the sheet.
 
 | Command | Access | Required Roles | Description |
 |---|---|---|---|
 | `!att` | 🟢 | — | Your attendance in the current period |
-| `!attall` | 🟢 | — | Your all-time attendance and raids hosted |
-| `!att <Squad>` / `!att<Squad>` | 🟡 | CPL / SGT / SSGT: own squads only (via `<Name> Squad` role); SGM and above: all squads. Rank from Discord role or the sheet's rank column | Current-period attendance of every member of a squad, e.g. `!attRipper` |
-| `!attcheck [unit]` | 🟡 | SSGT and above (role or sheet rank), only in the NCO channel (`1577784278987833475`) or `bot-test` | End-of-period check for a platoon, company or squad (default: own platoon): who misses attendance / hosting requirements per platform (PC, PS, Xbox), who meets them, staff hosting, LOA, no platform role, and sheet entries no longer on the server. Mentions are shown but nobody is pinged; a copy-ready `.txt` is attached. Requirements are set in `REQUIREMENTS` in `cogs/attendance.py` |
+| `!attall` | 🟢 | — | Your all-time attendance |
+| `!att <Squad>` / `!att<Squad>` | 🟡 | CPL–SSGT: own squads (via `<Name> Squad` role); SGM+: all | Current period for every member of a squad, e.g. `!attRipper` |
+| `!attcheck [unit]` | 🟡 | SSGT+, NCO channel | Last closed period for a platoon/company/squad (default: own platoon) with Inactive 1/2/3, kick recommended, left the server, redeemed, met / not met, staff hosting, LOA. No pings; copy-ready `.txt` attached |
+| `!attcheck [unit] current` | 🟡 | SSGT+, NCO channel | Same for the running period, without strike changes |
+| `!strike @user` | 🟡 | SSGT+, NCO channel | Show a trooper's strike level |
+| `!strike set @user <0-4>` | 🟡 | SGM+, NCO channel | Set a trooper's strike level (e.g. to take over the existing state) |
+| `!attclose [force]` | 🟡 | SGM+, NCO channel | Close the last period manually. `force` = close even if the sheet looks unchanged, or re-evaluate an already closed period |
+
+**Inactivity strikes** (`attendance_store.py`): a failed period (attendance, for staff also hosting) = +1 strike. PS/Xbox: 1 passed period = -1, PC: 2 passed periods in a row = -1. LOA, new members, troopers without platform (reserves) and troopers not on the server are not changed. Failing again on Inactive 3 = kick recommended (the bot never kicks).
+
+**Period close:** every second Sunday 10:00 Europe/Berlin (reference 22.11.2026). Every 30 min the bot checks whether the period is over *and* the `Python Last Period` tab has changed, then closes the period, stores all results in `credits.db` (`attendance_periods`, `attendance_results`, `attendance_strikes`) and posts a summary in the NCO channel. If the sheet is rolled over late, the bot waits. The very first close is a baseline (results stored, strikes unchanged).
 
 ---
 

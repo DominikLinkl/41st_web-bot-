@@ -13,8 +13,8 @@ wie bisher auf dem Raspberry Pi: Datenbank und Token liegen im Code-Ordner.
 | BACKUP_KEEP_DAYS          | 30                               | Wie viele Tages-Backups behalten werden       |
 | RESTART_SCRIPT            | (leer)                           | Skript für !kill (Pi); leer = Docker startet  |
 | DISABLE_GIT_PUSH          | (leer)                           | "1" = !git_push abschalten (Server)           |
-| ATTENDANCE_CSV_URL        | CSV der Website (Google Sheet)   | Quelle für !att / !attall                     |
-| ATTENDANCE_CACHE_MINUTES  | 5                                | Wie lange das CSV zwischengespeichert wird    |
+| ATTENDANCE_PUB_URL        | veröffentlichtes Attendance-Sheet| Basis-URL (CSV), Tabs per &gid=...            |
+| ATTENDANCE_CACHE_MINUTES  | 5                                | Wie lange das Sheet zwischengespeichert wird  |
 """
 
 import os
@@ -35,10 +35,11 @@ EXPORT_INTERVAL_MINUTES = float(os.environ.get("EXPORT_INTERVAL_MINUTES", "5"))
 RESTART_SCRIPT = os.environ.get("RESTART_SCRIPT") or None
 GIT_PUSH_DISABLED = os.environ.get("DISABLE_GIT_PUSH", "").lower() in ("1", "true", "yes")
 
-# Dieselbe Quelle wie ATTENDANCE_CSV_URL in der Website (41st-web/index.html)
-ATTENDANCE_CSV_URL = os.environ.get("ATTENDANCE_CSV_URL") or (
+# "Geetsly's 41st Attendance Sheet", im Web veröffentlicht. Tabs werden mit &gid=<id>
+# angehängt (IDs in attendance_sheet.py).
+ATTENDANCE_PUB_URL = os.environ.get("ATTENDANCE_PUB_URL") or (
     "https://docs.google.com/spreadsheets/d/e/2PACX-1vQPqaGJ-IiXcNI47Hs-q7bodMNUUAs4iqus-KXRNVK6PcQKBC00dJQtN_nQ53hn0vWqJ1Rbn6Ie-Bv0"
-    "/pub?gid=480160795&single=true&output=csv"
+    "/pub?single=true&output=csv"
 )
 ATTENDANCE_CACHE_MINUTES = float(os.environ.get("ATTENDANCE_CACHE_MINUTES", "5"))
 
