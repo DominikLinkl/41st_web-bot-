@@ -253,6 +253,7 @@ Data comes from the same published Google Sheet CSV as the website (cached for 5
 | `!att` | 🟢 | — | Your attendance in the current period |
 | `!attall` | 🟢 | — | Your all-time attendance and raids hosted |
 | `!att <Squad>` / `!att<Squad>` | 🟡 | CPL / SGT / SSGT: own squads only (via `<Name> Squad` role); SGM and above: all squads. Rank from Discord role or the sheet's rank column | Current-period attendance of every member of a squad, e.g. `!attRipper` |
+| `!attcheck [unit]` | 🟡 | SSGT and above (role or sheet rank), only in the NCO channel (`1577784278987833475`) or `bot-test` | End-of-period check for a platoon, company or squad (default: own platoon): who misses attendance / hosting requirements per platform (PC, PS, Xbox), who meets them, staff hosting, LOA, no platform role, and sheet entries no longer on the server. Mentions are shown but nobody is pinged; a copy-ready `.txt` is attached. Requirements are set in `REQUIREMENTS` in `cogs/attendance.py` |
 
 ---
 

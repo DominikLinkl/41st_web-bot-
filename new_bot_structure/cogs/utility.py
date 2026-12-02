@@ -604,7 +604,7 @@ class Utility(commands.Cog):
             ("Leading to Victory", 2500),
             ("To Sacrifice and Serve", 2000),
             ("For the Republic", 1000),
-            ("Dedication is Key", 5000),
+            ("Dedication is Key", 3000),
             ("Squad Oriented", 2000),
             ("All but Special Forces", 1000),
             ("Top Trainer", 1500),

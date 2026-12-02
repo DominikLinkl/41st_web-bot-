@@ -7,6 +7,7 @@ Befehle:
     !attall           eigene Alltime-Attendance (+ Raids Hosted)
     !att <Squad>      alle Mitglieder eines Squads, aktuelle Periode (NCO+)
     !att<Squad>       dasselbe ohne Leerzeichen, z. B. !attRipper
+    !attcheck [Einheit]  Attendance-Check am Periodenende (SSGT+, NCO-Kanal)
 
 Rechte für die Squad-Ansicht:
     CPL bis SSGT      nur Squads, für die man die Squad-Rolle hat (z. B. "Ripper Squad")
@@ -57,6 +58,28 @@ IGNORED_VALUES = ("please select", "tbd")
 CT_PATTERN = re.compile(r"[A-Za-z]+-?(\d{4})\b")
 SQUAD_SHORTCUT = re.compile(r"^!att([A-Za-z][\w-]*)$", re.IGNORECASE)
 
+# ---------- !attcheck ----------
+ATTCHECK_CHANNEL_ID = 1577784278987833475      # NCO-Kanal
+ATTCHECK_TEST_CHANNELS = {"bot-test"}            # zusätzlich erlaubt (Testen)
+CHECK_RANKS = {"staff sergeant", "ssgt"} | ALL_SQUAD_RANKS   # wer !attcheck nutzen darf
+STAFF_RANKS = OWN_SQUAD_RANKS | ALL_SQUAD_RANKS              # wer als Staff zählt (Hosting-Pflicht)
+
+# Plattform-Rollen (Rollenname, ohne Groß-/Kleinschreibung)
+PLATFORM_ROLES = {
+    "pc": {"personal computer", "pc"},
+    "ps": {"playstation", "ps", "ps4", "ps5"},
+    "xbox": {"xbox"},
+}
+PLATFORM_LABELS = {"pc": "PC", "ps": "PS", "xbox": "Xbox"}
+
+# Anforderungen pro Periode. att = Trooper, staff_att/staff_host = Staff (CPL+)
+REQUIREMENTS = {
+    "pc":   {"att": 1, "staff_att": 2, "staff_host": 1},
+    "ps":   {"att": 2, "staff_att": 2, "staff_host": 2},
+    "xbox": {"att": 2, "staff_att": 2, "staff_host": 2},
+}
+LOA_ROLE = "loa"
+
 
 def extract_ct(text):
     if not text:
@@ -77,6 +100,13 @@ def to_int(value):
         return int(str(value).strip())
     except (TypeError, ValueError):
         return 0
+
+
+def normalize_unit(name):
+    """'Artemis Platoon' / 'Green Company' / 'Ripper Squad' -> 'artemis' / 'green' / 'ripper'"""
+    name = (name or "").lower()
+    name = re.sub(r"\b(squad|platoon|company)\b", "", name)
+    return re.sub(r"\s+", " ", name).strip()
 
 
 def normalize_rank(name):
@@ -124,11 +154,11 @@ class Attendance(commands.Cog):
 
     # ---------- Daten ----------
 
-    async def get_rows(self):
+    async def get_rows(self, force=False):
         """CSV laden, für ATTENDANCE_CACHE_MINUTES zwischenspeichern.
         Schlägt der Abruf fehl, wird der letzte Stand weiterverwendet."""
         async with self._lock:
-            if self._rows and time.time() - self._loaded_at < ATTENDANCE_CACHE_MINUTES * 60:
+            if not force and self._rows and time.time() - self._loaded_at < ATTENDANCE_CACHE_MINUTES * 60:
                 return self._rows
             try:
                 timeout = aiohttp.ClientTimeout(total=20)
@@ -242,8 +272,8 @@ class Attendance(commands.Cog):
         if message.author.bot or isinstance(message.channel, discord.DMChannel):
             return
         match = SQUAD_SHORTCUT.match(message.content.strip())
-        if not match or match.group(1).lower() == "all":
-            return
+        if not match or self.bot.get_command("att" + match.group(1)):
+            return  # echte Befehle wie !attall / !attcheck nicht abfangen
         ctx = await self.bot.get_context(message)
         await self.send_squad(ctx, match.group(1))
 
@@ -289,6 +319,177 @@ class Attendance(commands.Cog):
         )
         embed.set_footer(text=f"{unit + ' · ' if unit else ''}{len(members)} troopers · {zero} without attendance this period")
         await ctx.send(embed=embed)
+
+    # ---------- !attcheck ----------
+
+    def rank_set(self, member, row):
+        ranks = set()
+        if member is not None:
+            ranks |= {normalize_rank(r.name) for r in member.roles}
+        if row is not None:
+            ranks.add(normalize_rank(row["rank"]))
+        return ranks
+
+    def ct_member_map(self):
+        """CT-Nummer -> Mitglied auf dem Regiment-Server"""
+        guild = self.bot.get_guild(REGIMENT_GUILD_ID)
+        result = {}
+        if guild is None:
+            return result
+        for m in guild.members:
+            for src in (m.nick, m.display_name, m.global_name, m.name):
+                ct = extract_ct(src)
+                if ct:
+                    result.setdefault(ct, m)
+                    break
+        return result
+
+    @staticmethod
+    def find_unit(rows, text):
+        """(Ebene, Name wie im Sheet) für Platoon, Company oder Squad"""
+        key = normalize_unit(text)
+        for level in ("platoon", "company", "squad"):
+            for r in rows:
+                if is_valid(r[level]) and normalize_unit(r[level]) == key:
+                    return level, r[level]
+        return None, None
+
+    @staticmethod
+    def unit_names(rows):
+        names = set()
+        for r in rows:
+            for level in ("company", "platoon", "squad"):
+                if is_valid(r[level]):
+                    names.add(r[level])
+        return sorted(names)
+
+    @staticmethod
+    def platforms_of(member):
+        roles = {normalize_rank(r.name) for r in member.roles}
+        return [p for p, names in PLATFORM_ROLES.items() if roles & names]
+
+    @staticmethod
+    def is_loa(member, row):
+        if member is not None and any(normalize_rank(r.name) == LOA_ROLE for r in member.roles):
+            return True
+        text = f"{row['name']} {row['optional']}".lower()
+        return re.search(r"\bloa\b", text) is not None
+
+    def build_check(self, rows, level, unit):
+        members_by_ct = self.ct_member_map()
+        unit_rows = [r for r in rows if r["ct"] and normalize_unit(r[level]) == normalize_unit(unit)]
+
+        failed_att, failed_host, passed, hosting, loa, no_platform, lost = [], [], [], [], [], [], []
+        for r in unit_rows:
+            label = f"{r['rank']} {r['name']} {r['ct_raw']}".strip()
+            member = members_by_ct.get(r["ct"])
+            if member is None:
+                lost.append(label)
+                continue
+            mention = member.mention
+            if self.is_loa(member, r):
+                loa.append((r["period"], f"{mention} {r['period']} attendance"))
+                continue
+
+            staff = bool(self.rank_set(member, r) & STAFF_RANKS)
+            platforms = self.platforms_of(member)
+            if not platforms:
+                no_platform.append((r["period"], f"{mention} {r['period']} attendance" + (f", {r['raids']} hosting" if staff else "")))
+                continue
+            # mehrere Plattform-Rollen -> strengste Anforderung
+            req = max((REQUIREMENTS[p] for p in platforms),
+                      key=lambda q: (q["staff_att"] if staff else q["att"], q["staff_host"]))
+            platform = "/".join(PLATFORM_LABELS[p] for p in platforms)
+            need_att = req["staff_att"] if staff else req["att"]
+            tag = f" · {platform}" + (" · staff" if staff else "")
+
+            if r["period"] < need_att:
+                failed_att.append((r["period"], f"{mention} {r['period']}/{need_att} attendance{tag}"))
+            else:
+                passed.append((r["period"], f"{mention} {r['period']} attendance{tag}"))
+            if staff:
+                need_host = req["staff_host"]
+                hosting.append((r["raids"], f"{mention} {r['raids']} hosting"))
+                if r["raids"] < need_host:
+                    failed_host.append((r["raids"], f"{mention} {r['raids']}/{need_host} hosting{tag}"))
+
+        def section(title, items, reverse=False):
+            if not items:
+                return []
+            items = sorted(items, key=lambda x: x[0], reverse=reverse)
+            return ["", f"**{title} ({len(items)}):**"] + [text for _, text in items]
+
+        req_text = " | ".join(
+            f"{PLATFORM_LABELS[p]}: {q['att']} att, staff {q['staff_att']} att + {q['staff_host']} hosting"
+            for p, q in REQUIREMENTS.items())
+        lines = [
+            f"**Attendance Check: {unit}**",
+            f"-# Current period from the attendance sheet, loaded {time.strftime('%d.%m.%Y %H:%M', time.localtime(self._loaded_at))}",
+            f"-# Requirements: {req_text}",
+        ]
+        lines += section("Not meeting attendance requirements", failed_att)
+        lines += section("Staff not meeting hosting requirements", failed_host)
+        lines += section("Meeting requirements", passed, reverse=True)
+        lines += section("Staff hosting", hosting, reverse=True)
+        lines += section("On LOA (not counted)", loa)
+        lines += section("No platform role (requirement unknown)", no_platform)
+        if lost:
+            lines += ["", f"**In the sheet but not on the server ({len(lost)}):**"] + sorted(lost)
+        return lines, len(unit_rows)
+
+    @staticmethod
+    def chunk_lines(lines, limit=1900):
+        chunks, current = [], ""
+        for line in lines:
+            if len(current) + len(line) + 1 > limit:
+                chunks.append(current)
+                current = ""
+            current += line + "\n"
+        if current.strip():
+            chunks.append(current)
+        return chunks
+
+    @commands.command(name="attcheck")
+    async def attcheck(self, ctx, *, unit: str = None):
+        """Attendance-Check am Periodenende für Platoon, Company oder Squad (SSGT+)"""
+        if ctx.channel.id != ATTCHECK_CHANNEL_ID and getattr(ctx.channel, "name", "") not in ATTCHECK_TEST_CHANNELS:
+            await ctx.send(f"This command can only be used in <#{ATTCHECK_CHANNEL_ID}>.")
+            return
+
+        rows = await self.get_rows(force=True)
+        if not rows:
+            await ctx.send("Attendance data is currently unavailable. Please try again later.")
+            return
+
+        own_row = self.find_row(rows, ctx.author)
+        if not self.rank_set(self.regiment_member(ctx.author), own_row) & CHECK_RANKS:
+            await ctx.send("The attendance check is only available from SSGT upwards.")
+            return
+
+        if unit:
+            level, name = self.find_unit(rows, unit)
+        elif own_row and is_valid(own_row["platoon"]):
+            level, name = "platoon", own_row["platoon"]
+        else:
+            level, name = None, None
+        if level is None:
+            await ctx.send(f"Unknown unit `{unit or ''}`. Usage: `!attcheck <platoon/company/squad>`\n"
+                           f"Available: {', '.join(self.unit_names(rows))}")
+            return
+
+        lines, count = self.build_check(rows, level, name)
+        if count == 0:
+            await ctx.send(f"No troopers found for {name}.")
+            return
+
+        none = discord.AllowedMentions.none()  # Mentions anzeigen, aber niemanden pingen
+        for chunk in self.chunk_lines(lines):
+            await ctx.send(chunk, allowed_mentions=none)
+
+        raw = io.BytesIO("\n".join(lines).encode("utf-8"))
+        filename = f"attendance-check-{normalize_unit(name).replace(' ', '-') or 'unit'}.txt"
+        await ctx.send("Copy-ready version with mentions:", file=discord.File(raw, filename=filename),
+                       allowed_mentions=none)
 
 
 async def setup(bot):
