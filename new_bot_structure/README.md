@@ -252,7 +252,7 @@ Data comes from the same published Google Sheet CSV as the website (cached for 5
 |---|---|---|---|
 | `!att` | 🟢 | — | Your attendance in the current period |
 | `!attall` | 🟢 | — | Your all-time attendance and raids hosted |
-| `!att <Squad>` / `!att<Squad>` | 🟡 | Corporal / Sergeant / Staff Sergeant (own squads only, via squad role); Sergeant Major and above (all squads) | Current-period attendance of every member of a squad, e.g. `!attRipper` |
+| `!att <Squad>` / `!att<Squad>` | 🟡 | CPL / SGT / SSGT: own squads only (via `<Name> Squad` role); SGM and above: all squads. Rank from Discord role or the sheet's rank column | Current-period attendance of every member of a squad, e.g. `!attRipper` |
 
 ---
 

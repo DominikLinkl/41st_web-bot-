@@ -9,8 +9,9 @@ Befehle:
     !att<Squad>       dasselbe ohne Leerzeichen, z. B. !attRipper
 
 Rechte für die Squad-Ansicht:
-    CPL bis SSGT      nur Squads, für die man die Squad-Rolle hat
+    CPL bis SSGT      nur Squads, für die man die Squad-Rolle hat (z. B. "Ripper Squad")
     ab SGM            alle Squads
+Der Rang wird über die Discord-Rolle ODER die Rang-Spalte im Sheet erkannt.
 
 Zuordnung Discord-Nutzer -> Zeile im Sheet über die 4-stellige CT-Nummer im
 Nickname (wie auf der Website). Squad-Rollen werden über den Namen erkannt:
@@ -31,19 +32,20 @@ from config import ATTENDANCE_CSV_URL, ATTENDANCE_CACHE_MINUTES
 
 REGIMENT_GUILD_ID = 1138926753931346090
 
-# Rollennamen exakt wie auf dem Regiment-Server (Groß-/Kleinschreibung egal).
-# "Lance Corporal" steht bewusst NICHT in der Liste.
+# Rang-Erkennung: Discord-Rollenname ODER Rang-Spalte im Sheet (CPL, SGT, ...).
+# Vergleich ohne Groß-/Kleinschreibung und ohne Punkte, immer als ganzer Name,
+# "Lance Corporal" / "LCPL" zählen also NICHT als Corporal.
 OWN_SQUAD_RANKS = {
-    "corporal",
-    "sergeant",
-    "staff sergeant",
+    "corporal", "cpl",
+    "sergeant", "sgt",
+    "staff sergeant", "ssgt",
 }
 ALL_SQUAD_RANKS = {
-    "sergeant major",
-    "2nd lieutenant",
-    "lieutenant",
-    "captain",
-    "major",
+    "sergeant major", "sgm",
+    "2nd lieutenant", "2lt", "2ndlt",
+    "lieutenant", "lt",
+    "captain", "cpt", "capt",
+    "major", "maj",
     "high command",
     "commander",
     "technical commander",
@@ -75,6 +77,10 @@ def to_int(value):
         return int(str(value).strip())
     except (TypeError, ValueError):
         return 0
+
+
+def normalize_rank(name):
+    return re.sub(r"\s+", " ", (name or "").lower().replace(".", "")).strip()
 
 
 def is_valid(value):
@@ -165,14 +171,16 @@ class Attendance(commands.Cog):
                 names.setdefault(normalize_squad(r["squad"]), r["squad"])
         return names
 
-    def access_level(self, member):
-        """'all', 'own' oder None"""
-        if member is None:
-            return None
-        roles = {r.name.lower().strip() for r in member.roles}
-        if roles & ALL_SQUAD_RANKS:
+    def access_level(self, member, row):
+        """'all', 'own' oder None. Prüft Discord-Rollen und die Rang-Spalte im Sheet."""
+        ranks = set()
+        if member is not None:
+            ranks |= {normalize_rank(r.name) for r in member.roles}
+        if row is not None:
+            ranks.add(normalize_rank(row["rank"]))
+        if ranks & ALL_SQUAD_RANKS:
             return "all"
-        if roles & OWN_SQUAD_RANKS:
+        if ranks & OWN_SQUAD_RANKS:
             return "own"
         return None
 
@@ -240,15 +248,15 @@ class Attendance(commands.Cog):
         await self.send_squad(ctx, match.group(1))
 
     async def send_squad(self, ctx, squad_input):
-        member = self.regiment_member(ctx.author)
-        level = self.access_level(member)
-        if level is None:
-            await ctx.send("Squad attendance is only available from CPL upwards.")
-            return
-
         rows = await self.get_rows()
         if not rows:
             await ctx.send("Attendance data is currently unavailable. Please try again later.")
+            return
+
+        member = self.regiment_member(ctx.author)
+        level = self.access_level(member, self.find_row(rows, ctx.author))
+        if level is None:
+            await ctx.send("Squad attendance is only available from CPL upwards.")
             return
 
         known = self.squad_names(rows)
